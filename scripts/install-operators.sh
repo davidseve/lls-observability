@@ -32,6 +32,20 @@ release_exists() {
     helm list -q | grep -q "^${release_name}$"
 }
 
+# Function to check if an operator is already available in the cluster (e.g. via OLM/RHOAI)
+operator_already_available() {
+    local chart_name=$1
+    case "$chart_name" in
+        llama-stack-operator)
+            # Check if llama-stack operator is already running (e.g. deployed by RHOAI/OpenShift AI)
+            if oc get deployment llama-stack-k8s-operator-controller-manager -n redhat-ods-applications --no-headers 2>/dev/null | grep -q "1/1"; then
+                return 0
+            fi
+            ;;
+    esac
+    return 1
+}
+
 # Start parallel installations
 pids=()
 
@@ -45,6 +59,11 @@ for chart_dir in "$HELM_DIR/01-operators"/*; do
             continue
         fi
         
+        # Check if operator is already available in cluster (e.g. via RHOAI)
+        if operator_already_available "$chart_name"; then
+            print_status "$chart_name operator already available in cluster (managed externally), skipping Helm install..."
+            continue
+        fi
         print_status "Installing $chart_name..."
         helm install "$chart_name" "$chart_dir" &
         pids+=($!)
